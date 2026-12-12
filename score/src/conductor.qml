@@ -4,10 +4,15 @@ Script {
   ValueInlet { id: sectionIn; objectName: "section" }
   ValueInlet { id: panicIn; objectName: "panic" }
   ValueInlet { id: cmdIn; objectName: "cmd" }
-  ValueInlet { id: rhAccl; objectName: "rh accl" }
   ValueInlet { id: rhYpr; objectName: "rh ypr" }
-  ValueInlet { id: lhAccl; objectName: "lh accl" }
   ValueInlet { id: lhYpr; objectName: "lh ypr" }
+  ValueInlet { id: rhJabX; objectName: "rh jab x" }
+  ValueInlet { id: rhJabY; objectName: "rh jab y" }
+  ValueInlet { id: rhJabZ; objectName: "rh jab z" }
+  ValueInlet { id: lhJabX; objectName: "lh jab x" }
+  ValueInlet { id: lhJabY; objectName: "lh jab y" }
+  ValueInlet { id: lhJabZ; objectName: "lh jab z" }
+  ValueInlet { id: rhDescent; objectName: "rh descent" }
 
   ValueOutlet { id: b1Freeze; objectName: "b1 freeze" }
   ValueOutlet { id: b1Pitch; objectName: "b1 pitch" }
@@ -56,14 +61,9 @@ Script {
     rollSign: 1,
     rollMinDeg: -90,
     rollMaxDeg: 90,
-    jabThresholdG: 2.0,
-    jabWindow: 4,
     jabRefractoryMs: 400,
     jabOut: { axis: 1, sign: 1 },
     jabDown: { axis: 2, sign: -1 },
-    descentDrop: 0.9,
-    descentWindowMs: 600,
-    descentRefractoryMs: 1500,
     pitchOctaves: 1,
     granSemitones: 12,
     granLevel: 0.8,
@@ -103,6 +103,7 @@ Script {
     if (isList(v) && v.length >= 3) return [Number(v[0]), Number(v[1]), Number(v[2])];
     return null;
   }
+  function message(m) { return m !== null && typeof m === "object" && m.value !== undefined ? m.value : m; }
   function randInt(lo, hi) { return lo + Math.floor(Math.random() * (hi - lo + 1)); }
   function tmPitch(ratio) { return quant(clamp((ratio - 0.5) / 1.5, 0, 1)); }
   function rank(r) { return quant((clamp(r, 1, 34) - 1) / 33); }
@@ -130,7 +131,7 @@ Script {
   }
 
   function newHand() {
-    return { win: [], gravity: 0, lastJab: -1e9, lastDescent: -1e9, elev: 0, elevRaw: 0, rollDeg: 0, hist: [], has: false };
+    return { lastJab: -1e9, elev: 0, elevRaw: 0, rollDeg: 0, has: false };
   }
 
   function reset(t) {
@@ -396,47 +397,28 @@ Script {
     return spec.axis === axis && (spec.sign === 0 || spec.sign === sign);
   }
 
-  function detectJab(name, h, a, t) {
-    var mag = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-    h.gravity = h.gravity === 0 ? mag : h.gravity + (mag - h.gravity) * 0.02;
-    var unit = h.gravity > 4 ? 9.80665 : 1;
-    h.win.push([a[0] / unit, a[1] / unit, a[2] / unit]);
-    if (h.win.length > cfg.jabWindow) h.win.shift();
-    if (h.win.length < 2 || t - h.lastJab < cfg.jabRefractoryMs) return;
-    var best = -1, range = 0, sign = 0;
+  function readJabs(name, inlets, t) {
+    var h = st.hands[name];
+    var best = -1, strength = 0, sign = 0;
     for (var ax = 0; ax < 3; ax++) {
-      var lo = Infinity, hi = -Infinity, iLo = 0, iHi = 0;
-      for (var i = 0; i < h.win.length; i++) {
-        var v = h.win[i][ax];
-        if (v < lo) { lo = v; iLo = i; }
-        if (v > hi) { hi = v; iHi = i; }
-      }
-      if (hi - lo > range) {
-        range = hi - lo;
-        best = ax;
-        sign = iLo < iHi ? 1 : -1;
+      var vals = inlets[ax].values;
+      for (var i = 0; i < vals.length; i++) {
+        var v = Number(message(vals[i]));
+        if (isFinite(v) && Math.abs(v) > strength) {
+          strength = Math.abs(v);
+          best = ax;
+          sign = v >= 0 ? 1 : -1;
+        }
       }
     }
-    if (range < cfg.jabThresholdG) return;
+    if (best < 0 || t - h.lastJab < cfg.jabRefractoryMs) return;
     h.lastJab = t;
-    h.win = [];
     var kind = matches(cfg.jabOut, best, sign) ? "jabout" : (matches(cfg.jabDown, best, sign) ? "jabdown" : "");
-    note(name, "jab", best, sign, quant(range), kind);
+    note(name, "jab", best, sign, quant(strength), kind);
     if (kind !== "") gesture(name, kind);
   }
 
-  function detectDescent(name, h, t) {
-    if (h.hist.length === 0 || t - h.lastDescent < cfg.descentRefractoryMs) return;
-    var top = -Infinity;
-    for (var i = 0; i < h.hist.length; i++) top = Math.max(top, h.hist[i][1]);
-    if (top - h.elev < cfg.descentDrop) return;
-    h.lastDescent = t;
-    h.hist = [];
-    note(name, "descent");
-    gesture(name, "descent");
-  }
-
-  function readHand(name, accl, ypr, t, dt) {
+  function readHand(name, ypr, dt) {
     var h = st.hands[name];
     var o = toVec(ypr);
     if (o !== null) {
@@ -445,11 +427,6 @@ Script {
       h.rollDeg = o[cfg.rollAxis] * cfg.rollSign;
     }
     h.elev += (h.elevRaw - h.elev) * (1 - Math.exp(-dt / cfg.elevSmoothMs));
-    h.hist.push([t, h.elev]);
-    while (h.hist.length > 0 && t - h.hist[0][0] > cfg.descentWindowMs) h.hist.shift();
-    var a = toVec(accl);
-    if (a !== null) detectJab(name, h, a, t);
-    detectDescent(name, h, t);
   }
 
   function command(v) {
@@ -498,8 +475,14 @@ Script {
       allOff();
       note("panic");
     }
-    readHand("rh", rhAccl.value, rhYpr.value, t, dt);
-    readHand("lh", lhAccl.value, lhYpr.value, t, dt);
+    readHand("rh", rhYpr.value, dt);
+    readHand("lh", lhYpr.value, dt);
+    readJabs("rh", [rhJabX, rhJabY, rhJabZ], t);
+    readJabs("lh", [lhJabX, lhJabY, lhJabZ], t);
+    if (rhDescent.values.length > 0) {
+      note("rh", "descent");
+      gesture("rh", "descent");
+    }
     continuous(t);
     runRamps(t);
     if (st.logs.length > 0) logOut.value = st.logs.shift();

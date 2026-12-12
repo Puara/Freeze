@@ -5,6 +5,14 @@ var OUT = ROOT + "/build/stage1.score";
 var VST3 = "4cc30435-3237-4e94-a79e-1c2bd6b724a1";
 var TIME_MACHINE = "7F8A9B0C1D2E3F4A5B6C7D8E9F0A1B2C";
 var HASEGAWA = "B4D2C8F16A3E4B5D9C7F2E8A1D0B3F6C";
+var MONO_MIX = "a3b16235-5855-43a6-8a2f-fc7d6f3a8038";
+var STEREO_MIXER = "93910fcf-e45a-4eac-ad55-a14b221a12aa";
+var GAIN = "6c158669-0f81-41c9-8cc6-45820dcda867";
+
+var KIT_LEVELS = [0.3, 1.0, 0.8, 0.8, 0.8, 0.5, 0.5];
+var KIT_BUS = "audio:/kit";
+var JAB = { threshold: 1.9, window: 4, minInterval: 400 };
+var DESCENT = { drop: 54, windowMs: 600, smoothMs: 120, minInterval: 1500 };
 
 var RIGHT_HAND = "AMIWrist_001";
 var LEFT_HAND = "AMIWrist_002";
@@ -33,14 +41,26 @@ function tag(proc, marker) {
   return proc;
 }
 
-function faust(engine, file, marker, name) {
+function faust(engine, file, marker) {
   var code = Score.readFile(DSP + file);
-  if (name) code = code.replace("FADER_NAME", name);
   return tag(need(Score.createProcess(engine, "Faust", code), "faust " + marker), marker);
 }
 
 function vst3(engine, uid, marker) {
   return tag(need(Score.createProcess(engine, VST3, uid), "vst3 " + marker), marker);
+}
+
+function native(engine, uuid, marker) {
+  return tag(need(Score.createProcess(engine, uuid, ""), "process " + marker), marker);
+}
+
+function script(engine, file, marker) {
+  return tag(need(Score.createProcess(engine, "Javascript", Score.readFile(SRC + file)), "script " + marker), marker);
+}
+
+function set(proc, inlet, value, what) {
+  var i = need(Score.inlet(proc, inlet), "inlet " + what);
+  if (i) Score.setValue(i, value);
 }
 
 function cable(from, outlet, to, inlet, what) {
@@ -77,7 +97,8 @@ for (var s = 0; s < SECTIONS.length; s++) {
 }
 Score.setMessages(previous, [{ address: "freeze:/section", value: 0 }]);
 
-var kit = faust(engine, "kit.dsp", "kit");
+var kitMix = native(engine, MONO_MIX, "kit-mix");
+var kitBus = native(engine, STEREO_MIXER, "kit-bus");
 var bass = faust(engine, "bass.dsp", "bass");
 var b1 = vst3(engine, TIME_MACHINE, "buffer1");
 var b2 = vst3(engine, TIME_MACHINE, "buffer2");
@@ -86,15 +107,33 @@ var b4 = vst3(engine, TIME_MACHINE, "buffer4");
 var gran = faust(engine, "granulator.dsp", "granulator");
 var hb = vst3(engine, HASEGAWA, "harmonizer-bass");
 var hu = vst3(engine, HASEGAWA, "harmonizer-upper");
-var f1 = faust(engine, "fader.dsp", "fader1", "Fader 1");
-var f3 = faust(engine, "fader.dsp", "fader3", "Fader 3");
-var f4 = faust(engine, "fader.dsp", "fader4", "Fader 4");
+var f1 = native(engine, GAIN, "fader1");
+var f3 = native(engine, GAIN, "fader3");
+var f4 = native(engine, GAIN, "fader4");
 var master = faust(engine, "master.dsp", "master");
-var conductor = tag(need(Score.createProcess(engine, "Javascript", Score.readFile(SRC + "conductor.qml")), "conductor"), "conductor");
+var jabRh = script(engine, "gestures/jab3d.qml", "jab-rh");
+var jabLh = script(engine, "gestures/jab3d.qml", "jab-lh");
+var descentRh = script(engine, "gestures/drop.qml", "descent-rh");
+var conductor = script(engine, "conductor.qml", "conductor");
 
 if (!failed) {
-  Score.setAddress(Score.inlet(kit, 0), "audio:/in/main");
+  for (var m = 0; m < KIT_LEVELS.length; m++) {
+    Score.setAddress(Score.inlet(kitMix, m), "audio:/in/" + (m + 1));
+    set(kitMix, 8 + m, KIT_LEVELS[m], "kit level " + (m + 1));
+  }
+  cable(kitMix, 0, kitBus, 0, "kit mix > kit bus left");
+  cable(kitMix, 0, kitBus, 1, "kit mix > kit bus right");
+  set(kitBus, "Gain 1", 1.0, "kit bus gain 1");
+  set(kitBus, "Pan 1", 0.0, "kit bus pan 1");
+  set(kitBus, "Gain 2", 1.0, "kit bus gain 2");
+  set(kitBus, "Pan 2", 1.0, "kit bus pan 2");
+  set(kitBus, "Gain 3", 0.0, "kit bus gain 3");
+  set(kitBus, "Gain 4", 0.0, "kit bus gain 4");
+  Score.setAddress(Score.outlet(kitBus, 0), KIT_BUS);
   Score.setAddress(Score.inlet(bass, 0), "audio:/in/5");
+
+  var faders = [f1, f3, f4];
+  for (var f = 0; f < faders.length; f++) set(faders[f], 1, 1.0, "fader gain");
 
   var buffers = [b1, b2, b3, b4];
   for (var b = 0; b < buffers.length; b++) {
@@ -103,9 +142,9 @@ if (!failed) {
     Score.setValue(Score.inlet(buffers[b], 5), (0.5 - 0.05) / 3.95);
   }
 
-  cable(kit, 0, b1, 0, "kit > buffer 1");
-  cable(kit, 0, b2, 0, "kit > buffer 2");
-  cable(kit, 0, b4, 0, "kit > buffer 4");
+  Score.setAddress(Score.inlet(b1, 0), KIT_BUS);
+  Score.setAddress(Score.inlet(b2, 0), KIT_BUS);
+  Score.setAddress(Score.inlet(b4, 0), KIT_BUS);
   cable(bass, 0, b3, 0, "bass > buffer 3");
   cable(b1, 0, f1, 0, "buffer 1 > fader 1");
   cable(b2, 0, gran, 0, "buffer 2 > granulator");
@@ -118,16 +157,33 @@ if (!failed) {
   cable(f3, 0, master, 0, "fader 3 > master");
   cable(f4, 0, master, 0, "fader 4 > master");
 
-  var silent = [kit, bass, b1, b2, b3, b4, gran, hb, hu, f1, f3, f4];
+  var silent = [kitMix, kitBus, bass, b1, b2, b3, b4, gran, hb, hu, f1, f3, f4];
   for (var p = 0; p < silent.length; p++) Score.setPropagate(Score.outlet(silent[p], 0), false);
 
   Score.setAddress(Score.inlet(conductor, "section"), "freeze:/section");
   Score.setAddress(Score.inlet(conductor, "panic"), "freeze:/panic");
   Score.setAddress(Score.inlet(conductor, "cmd"), "freeze:/cmd");
-  Score.setAddress(Score.inlet(conductor, "rh accl"), "amiwrist:/" + RIGHT_HAND + "/accl");
   Score.setAddress(Score.inlet(conductor, "rh ypr"), "amiwrist:/" + RIGHT_HAND + "/ypr");
-  Score.setAddress(Score.inlet(conductor, "lh accl"), "amiwrist:/" + LEFT_HAND + "/accl");
   Score.setAddress(Score.inlet(conductor, "lh ypr"), "amiwrist:/" + LEFT_HAND + "/ypr");
+
+  var jabs = [[jabRh, RIGHT_HAND, "rh"], [jabLh, LEFT_HAND, "lh"]];
+  for (var j = 0; j < jabs.length; j++) {
+    var jp = jabs[j][0], hand = jabs[j][2];
+    Score.setAddress(Score.inlet(jp, "Acceleration 3D"), "amiwrist:/" + jabs[j][1] + "/accl");
+    set(jp, "Threshold", JAB.threshold, hand + " jab threshold");
+    set(jp, "Window (samples)", JAB.window, hand + " jab window");
+    set(jp, "Min interval (ms)", JAB.minInterval, hand + " jab interval");
+    cable(jp, "Jab X", conductor, hand + " jab x", hand + " jab x");
+    cable(jp, "Jab Y", conductor, hand + " jab y", hand + " jab y");
+    cable(jp, "Jab Z", conductor, hand + " jab z", hand + " jab z");
+  }
+
+  Score.setAddress(Score.inlet(descentRh, "Signal"), "amiwrist:/" + RIGHT_HAND + "/ypr@[1]");
+  set(descentRh, "Drop", DESCENT.drop, "descent drop");
+  set(descentRh, "Window (ms)", DESCENT.windowMs, "descent window");
+  set(descentRh, "Smoothing (ms)", DESCENT.smoothMs, "descent smoothing");
+  set(descentRh, "Min interval (ms)", DESCENT.minInterval, "descent interval");
+  cable(descentRh, "Drop", conductor, "rh descent", "rh descent");
   Score.setAddress(Score.outlet(conductor, "log"), "freeze:/log");
 
   control(conductor, "b1 freeze", b1, 1);
@@ -136,9 +192,9 @@ if (!failed) {
   control(conductor, "b3 freeze", b3, 1);
   control(conductor, "b3 pitch", b3, 4);
   control(conductor, "b4 freeze", b4, 1);
-  control(conductor, "b1 gain", f1, "gain");
-  control(conductor, "b3 gain", f3, "gain");
-  control(conductor, "b4 gain", f4, "gain");
+  control(conductor, "b1 gain", f1, 1);
+  control(conductor, "b3 gain", f3, 1);
+  control(conductor, "b4 gain", f4, 1);
   control(conductor, "gran gain", gran, "gain");
   control(conductor, "gran pitch", gran, "pitch");
   control(conductor, "master gain", master, "gain");

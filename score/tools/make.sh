@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SCORE="${SCORE:-$HOME/Applications/ossia.score-master-linux-x86_64.AppImage}"
+SCORE="${SCORE:-$HOME/Applications/ossia.score-master-linux-x86_64-edu.AppImage}"
 BUILD="$ROOT/build"
 CONFIG="$BUILD/config"
 

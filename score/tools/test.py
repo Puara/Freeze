@@ -24,7 +24,7 @@ from osc import Sender, decode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
-SCORE = os.environ.get("SCORE", str(Path.home() / "Applications/ossia.score-master-linux-x86_64.AppImage"))
+SCORE = os.environ.get("SCORE", str(Path.home() / "Applications/ossia.score-master-linux-x86_64-edu.AppImage"))
 LOG_PORT = 9001
 
 

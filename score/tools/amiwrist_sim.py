@@ -3,7 +3,7 @@
 
 The AMIwrist firmware sends 12.5 bundles per second to port 8000. This script
 streams the same /accl and /ypr addresses at that rate, with gravity on z, and
-shapes the accelerometer data into the jabs the conductor detects.
+shapes the accelerometer data into the jabs the gesture processes detect.
 
   amiwrist_sim.py section 3
   amiwrist_sim.py jab rh out          (also: down)

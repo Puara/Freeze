@@ -25,9 +25,16 @@ HARMONIZERS = {
     "harmonizer-upper": ("hu", 12),
 }
 
+AUDIO_PROTOCOL = "2835e6da-9b55-4029-9802-e1c817acbdc1"
+KIT_BUS = "kit"
+
 LAYOUT = {
     "conductor": (20, 20),
-    "kit": (20, 280),
+    "jab-rh": (300, 20),
+    "jab-lh": (580, 20),
+    "descent-rh": (860, 20),
+    "kit-mix": (20, 240),
+    "kit-bus": (20, 420),
     "bass": (20, 600),
     "buffer1": (300, 180),
     "buffer2": (300, 320),
@@ -40,6 +47,18 @@ LAYOUT = {
     "fader4": (860, 460),
     "fader3": (860, 600),
     "master": (1120, 380),
+}
+
+LABELS = {
+    "conductor": "Conductor",
+    "jab-rh": "Jab right hand",
+    "jab-lh": "Jab left hand",
+    "descent-rh": "Descent right hand",
+    "kit-mix": "Kit mix",
+    "kit-bus": "Kit bus",
+    "fader1": "Fader 1",
+    "fader3": "Fader 3",
+    "fader4": "Fader 4",
 }
 
 SECTION_LABELS = {
@@ -99,6 +118,28 @@ def wrist(name: str) -> dict:
             node("time", {"Int": 0}),
         ],
     )
+
+
+def virtual_port(name: str, channels: int) -> dict:
+    port = node(name, {})
+    port["Address"]["Extended"] = {"audio-kind": "virtual", "audio-channels": channels}
+    return port
+
+
+def add_audio_bus(doc: dict) -> None:
+    for plugin in doc["Plugins"]:
+        if "RootNode" not in plugin:
+            continue
+        devices = plugin.setdefault("Children", [])
+        audio = next((d for d in devices if d.get("Device", {}).get("Name") == "audio"), None)
+        if audio is None:
+            audio = {"Device": {"Name": "audio", "Protocol": AUDIO_PROTOCOL}, "Children": []}
+            devices.insert(0, audio)
+        children = audio.setdefault("Children", [])
+        children[:] = [c for c in children if c["Address"]["Name"] != KIT_BUS]
+        children.append(virtual_port(KIT_BUS, 2))
+        return
+    sys.exit("patch: device explorer not found")
 
 
 def add_device_nodes(doc: dict) -> None:
@@ -233,7 +274,8 @@ def wire_harmonizers(doc: dict, procs: dict[str, dict]) -> int:
 def layout(doc: dict, procs: dict[str, dict]) -> None:
     for marker, (x, y) in LAYOUT.items():
         procs[marker]["Pos"] = [float(x), float(y)]
-    procs["conductor"]["Metadata"]["Label"] = "Conductor"
+    for marker, label in LABELS.items():
+        procs[marker]["Metadata"]["Label"] = label
     engine = find_interval(doc, "Engine")
     for slot in engine.get("SmallViewRack", []):
         slot["Height"] = 760.0
@@ -251,6 +293,7 @@ def main() -> int:
     if set(procs) != expected:
         sys.exit(f"patch: processes found {sorted(procs)}, expected {sorted(expected)}")
     add_device_nodes(doc)
+    add_audio_bus(doc)
     added = wire_harmonizers(doc, procs)
     layout(doc, procs)
     dst.write_text(json.dumps(doc, indent=1, ensure_ascii=False))
