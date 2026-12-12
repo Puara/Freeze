@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Stand-in for two AMIwrists and the section cues, for rehearsal without hardware.
+
+The AMIwrist firmware sends 12.5 bundles per second to port 8000. This script
+streams the same /accl and /ypr addresses at that rate, with gravity on z, and
+shapes the accelerometer data into the jabs the conductor detects.
+
+  amiwrist_sim.py section 3
+  amiwrist_sim.py jab rh out          (also: down)
+  amiwrist_sim.py descent rh
+  amiwrist_sim.py elev rh 40          (degrees, held for 2 s)
+  amiwrist_sim.py roll rh -90 90 6    (sweep from -90 to 90 degrees over 6 s)
+  amiwrist_sim.py panic
+"""
+
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from osc import Sender  # noqa: E402
+
+WRIST_PORT = 8000
+CUE_PORT = 9000
+RATE = 12.5
+IDS = {"rh": "AMIWrist_001", "lh": "AMIWrist_002"}
+JABS = {
+    "out": (1, [0.0, 3.0, -1.0, 0.0]),
+    "down": (2, [0.0, -2.0, 2.0, 0.0]),
+}
+
+
+class Wrist:
+    def __init__(self, sender: Sender, hand: str):
+        self.sender = sender
+        self.prefix = "/" + IDS[hand]
+        self.ypr = [0.0, 0.0, 0.0]
+
+    def frame(self, accl=(0.0, 0.0, 1.0)) -> None:
+        self.sender.send(WRIST_PORT, self.prefix + "/accl", *[float(v) for v in accl])
+        self.sender.send(WRIST_PORT, self.prefix + "/ypr", *[float(v) for v in self.ypr])
+        time.sleep(1 / RATE)
+
+    def rest(self, seconds: float) -> None:
+        for _ in range(max(1, int(seconds * RATE))):
+            self.frame()
+
+    def jab(self, kind: str) -> None:
+        axis, shape = JABS[kind]
+        for v in shape:
+            a = [0.0, 0.0, 1.0]
+            a[axis] += v
+            self.frame(a)
+        self.rest(0.6)
+
+    def elev(self, degrees: float, seconds: float = 2.0) -> None:
+        self.ypr[1] = degrees
+        self.rest(seconds)
+
+    def descent(self) -> None:
+        self.elev(50, 1.0)
+        self.elev(-50, 1.0)
+
+    def roll(self, start: float, end: float, seconds: float) -> None:
+        steps = max(2, int(seconds * RATE))
+        for i in range(steps):
+            self.ypr[2] = start + (end - start) * i / (steps - 1)
+            self.frame()
+
+
+def main(argv: list[str]) -> int:
+    if not argv:
+        print(__doc__)
+        return 1
+    sender = Sender()
+    cmd = argv[0]
+    if cmd == "section":
+        sender.send(CUE_PORT, "/section", int(argv[1]))
+    elif cmd == "panic":
+        sender.send(CUE_PORT, "/panic")
+    elif cmd == "jab":
+        Wrist(sender, argv[1]).jab(argv[2])
+    elif cmd == "descent":
+        Wrist(sender, argv[1]).descent()
+    elif cmd == "elev":
+        Wrist(sender, argv[1]).elev(float(argv[2]))
+    elif cmd == "roll":
+        Wrist(sender, argv[1]).roll(float(argv[2]), float(argv[3]), float(argv[4]))
+    else:
+        print(__doc__)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -49,6 +49,10 @@ Four buffers for spectral freeze (originally done with vb.freezer~, by [Volker B
    2. Pitch of both RH and LH indexed to vertical position
    3. Ends with gradual thickening of texture by adding all of the buffers, then diminuendo al niente
 
+# ossia score version
+
+The [`score/`](score/) folder rebuilds the electronics as an ossia score document (`score/freeze.score`), with the [TimeMachine](https://github.com/edumeneses/TimeMachine) VST3 for the four freeze buffers and the [Hasegawa](https://github.com/edumeneses/Hasegawa) VST3 for the harmonizer. Its [README](score/README.md) covers the requirements, the gestures in each section, the build and the questions still open.
+
 # Licensing
 
 The code in this project is licensed under the MIT license, unless otherwise specified within the file.
