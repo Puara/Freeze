@@ -4,7 +4,7 @@ This file moves a Claude Code session from the desktop to the laptop. Delete it 
 
 ## Goal
 
-Edu wants the Freeze score to use Puara processes in place of the two JavaScript gesture scripts (`score/src/gestures/jab3d.qml` and `score/src/gestures/drop.qml`). The conductor (`score/src/conductor.qml`) stays in JavaScript, since it holds the logic of the sections.
+Edu wants the Freeze score to detect its gestures with Puara processes. Two JavaScript scripts do it now (`score/src/gestures/jab3d.qml` and `score/src/gestures/drop.qml`). The conductor (`score/src/conductor.qml`) stays in JavaScript, since it holds the logic of the sections.
 
 ## Pull requests
 
