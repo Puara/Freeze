@@ -12,7 +12,7 @@ if [ ! -f "$CONFIG/ossia/score.conf" ] && [ -f "$HOME/.config/ossia/score.conf" 
 fi
 
 run_score() {
-  XDG_CONFIG_HOME="$CONFIG" QT_QPA_PLATFORM=offscreen SCORE_AUDIO_BACKEND=dummy \
+  APPIMAGELAUNCHER_DISABLE=1 XDG_CONFIG_HOME="$CONFIG" QT_QPA_PLATFORM=offscreen SCORE_AUDIO_BACKEND=dummy \
     timeout 180 "$SCORE" --no-restore --no-opengl "$@"
 }
 

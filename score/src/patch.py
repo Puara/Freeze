@@ -18,6 +18,7 @@ VST3_CONTROL_UUID = "82b24dd8-fbc0-43a6-adfa-7bb29ca48660"
 MARKER = "freeze:"
 RIGHT_HAND = "AMIWrist_001"
 LEFT_HAND = "AMIWrist_002"
+PHONE_ID = "0"
 
 HASEGAWA_LOW, HASEGAWA_HIGH, HASEGAWA_STOP, HASEGAWA_MIX = 36, 37, 38, 39
 HARMONIZERS = {
@@ -28,29 +29,47 @@ HARMONIZERS = {
 AUDIO_PROTOCOL = "2835e6da-9b55-4029-9802-e1c817acbdc1"
 KIT_BUS = "kit"
 
+# Position and size of each node in the Engine graph (Edu's layout of
+# 19 December 2026). Nodes without a size keep the one score gives them.
 LAYOUT = {
-    "conductor": (20, 20),
-    "jab-rh": (300, 20),
-    "jab-lh": (580, 20),
-    "descent-rh": (860, 20),
-    "kit-mix": (20, 240),
-    "kit-bus": (20, 420),
-    "bass": (20, 600),
-    "buffer1": (300, 180),
-    "buffer2": (300, 320),
-    "buffer4": (300, 460),
-    "buffer3": (300, 600),
-    "granulator": (580, 320),
-    "harmonizer-upper": (580, 460),
-    "harmonizer-bass": (580, 600),
-    "fader1": (860, 180),
-    "fader4": (860, 460),
-    "fader3": (860, 600),
-    "master": (1120, 380),
+    "conductor": (346, 512, 146, 740),
+    "input-select": (-560, 120),
+    "phone-g": (-560, 470),
+    "jab-rh-wrist": (-260, 380),
+    "jab-rh-phone": (-260, 460),
+    "jab-lh-wrist": (-260, 565),
+    "jab-lh-phone": (-260, 645),
+    "descent-wrist": (-260, 750),
+    "descent-phone": (-260, 830),
+    "jab-rh": (20, 398, 168, 132),
+    "jab-lh": (20, 582, 168, 132),
+    "descent-rh": (20, 766, 228, 148),
+    "kit-mix": (57, 1362, 171, 240),
+    "kit-bus": (289, 1360, 177, 240),
+    "bass": (346, 279, 183, 125),
+    "buffer1": (777, -162, 231, 172),
+    "buffer2": (775, 51, 231, 172),
+    "buffer4": (807, 757, 231, 172),
+    "buffer3": (770, 264, 231, 172),
+    "granulator": (1128, 49, 216, 160),
+    "harmonizer-upper": (1116, 939, 387, 190),
+    "harmonizer-bass": (1085, 487, 231, 172),
+    "fader1": (1154, -137, 123, 68),
+    "fader4": (1593, 773, 123, 68),
+    "fader3": (1509, 487, 123, 68),
+    "master": (1824, 514, 144, 125),
 }
 
 LABELS = {
     "conductor": "Conductor",
+    "input-select": "Input (AMIwrist or puara-server)",
+    "phone-g": "Phone accel to g",
+    "jab-rh-wrist": "Right wrist",
+    "jab-rh-phone": "Phone as right hand",
+    "jab-lh-wrist": "Left wrist",
+    "jab-lh-phone": "Phone as left hand",
+    "descent-wrist": "Right wrist elevation",
+    "descent-phone": "Phone elevation (right hand)",
     "jab-rh": "Jab right hand",
     "jab-lh": "Jab left hand",
     "descent-rh": "Descent right hand",
@@ -120,6 +139,14 @@ def wrist(name: str) -> dict:
     )
 
 
+def phone(id_: str) -> dict:
+    vec = {"Vec3f": [0.0, 0.0, 0.0]}
+    return group(
+        "puara",
+        [group("audience", [group(id_, [node("accel", vec), node("orientation", vec), node("region", {"Int": -1})])])],
+    )
+
+
 def virtual_port(name: str, channels: int) -> dict:
     port = node(name, {})
     port["Address"]["Extended"] = {"audio-kind": "virtual", "audio-channels": channels}
@@ -151,6 +178,7 @@ def add_device_nodes(doc: dict) -> None:
             node("cmd", {"Tuple": []}),
             node("log", {"Tuple": []}),
         ],
+        "puara": [phone(PHONE_ID)],
     }
     found = set()
     for plugin in doc["Plugins"]:
@@ -272,8 +300,10 @@ def wire_harmonizers(doc: dict, procs: dict[str, dict]) -> int:
 
 
 def layout(doc: dict, procs: dict[str, dict]) -> None:
-    for marker, (x, y) in LAYOUT.items():
-        procs[marker]["Pos"] = [float(x), float(y)]
+    for marker, place in LAYOUT.items():
+        procs[marker]["Pos"] = [float(place[0]), float(place[1])]
+        if len(place) == 4:
+            procs[marker]["Size"] = [float(place[2]), float(place[3])]
     for marker, label in LABELS.items():
         procs[marker]["Metadata"]["Label"] = label
     engine = find_interval(doc, "Engine")

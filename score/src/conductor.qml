@@ -13,6 +13,7 @@ Script {
   ValueInlet { id: lhJabY; objectName: "lh jab y" }
   ValueInlet { id: lhJabZ; objectName: "lh jab z" }
   ValueInlet { id: rhDescent; objectName: "rh descent" }
+  ValueInlet { id: inputIn; objectName: "input" }
 
   ValueOutlet { id: b1Freeze; objectName: "b1 freeze" }
   ValueOutlet { id: b1Pitch; objectName: "b1 pitch" }
@@ -470,6 +471,11 @@ Script {
     if (typeof sectionIn.value !== "undefined") enterSection(Math.round(Number(sectionIn.value)));
     if (typeof cmdIn.value !== "undefined") command(cmdIn.value);
     if (panicIn.values.length > 0) panicPending = true;
+    var inputs = inputIn.values;
+    for (var i = 0; i < inputs.length; i++) {
+      var m = message(inputs[i]);
+      note.apply(null, isList(m) ? m : [m]);
+    }
     if (panicPending) {
       panicPending = false;
       allOff();

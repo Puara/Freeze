@@ -11,6 +11,17 @@ shapes the accelerometer data into the jabs the gesture processes detect.
   amiwrist_sim.py elev rh 40          (degrees, held for 2 s)
   amiwrist_sim.py roll rh -90 90 6    (sweep from -90 to 90 degrees over 6 s)
   amiwrist_sim.py panic
+
+The phone commands stand in for one phone through puara-server (UDP 9002,
+m/s² with gravity, orientation as alpha, beta, gamma). Switch score to it with
+the "puara-server" toggle of the Input process, or with `input puara`.
+
+  amiwrist_sim.py input puara         (also: amiwrist)
+  amiwrist_sim.py phone hand lh       (touch the left half of the screen, also: rh)
+  amiwrist_sim.py phone jab out       (also: down)
+  amiwrist_sim.py phone descent
+  amiwrist_sim.py phone elev 40
+  amiwrist_sim.py phone roll -90 90 6
 """
 
 from __future__ import annotations
@@ -24,6 +35,10 @@ from osc import Sender  # noqa: E402
 
 WRIST_PORT = 8000
 CUE_PORT = 9000
+PHONE_PORT = 9002
+PHONE_PREFIX = "/puara/audience/0"
+G = 9.81
+REGIONS = {"lh": 0, "rh": 1}
 RATE = 12.5
 IDS = {"rh": "AMIWrist_001", "lh": "AMIWrist_002"}
 JABS = {
@@ -70,6 +85,26 @@ class Wrist:
             self.frame()
 
 
+class Phone(Wrist):
+    """One phone through puara-server, standing for the hand its screen selects."""
+
+    def __init__(self, sender: Sender):
+        self.sender = sender
+        self.prefix = PHONE_PREFIX
+        self.ypr = [0.0, 0.0, 0.0]
+
+    def frame(self, accl=(0.0, 0.0, 1.0)) -> None:
+        self.sender.send(PHONE_PORT, self.prefix + "/accel", *[float(v) * G for v in accl])
+        self.sender.send(PHONE_PORT, self.prefix + "/orientation", *[float(v) for v in self.ypr])
+        time.sleep(1 / RATE)
+
+    def hand(self, hand: str) -> None:
+        self.sender.send(PHONE_PORT, self.prefix + "/region", REGIONS[hand])
+        time.sleep(0.15)
+        self.sender.send(PHONE_PORT, self.prefix + "/region", -1)
+        time.sleep(0.15)
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print(__doc__)
@@ -80,6 +115,23 @@ def main(argv: list[str]) -> int:
         sender.send(CUE_PORT, "/section", int(argv[1]))
     elif cmd == "panic":
         sender.send(CUE_PORT, "/panic")
+    elif cmd == "input":
+        sender.send(CUE_PORT, "/cmd", "input", argv[1])
+    elif cmd == "phone":
+        phone, sub = Phone(sender), argv[1]
+        if sub == "hand":
+            phone.hand(argv[2])
+        elif sub == "jab":
+            phone.jab(argv[2])
+        elif sub == "descent":
+            phone.descent()
+        elif sub == "elev":
+            phone.elev(float(argv[2]))
+        elif sub == "roll":
+            phone.roll(float(argv[2]), float(argv[3]), float(argv[4]))
+        else:
+            print(__doc__)
+            return 1
     elif cmd == "jab":
         Wrist(sender, argv[1]).jab(argv[2])
     elif cmd == "descent":

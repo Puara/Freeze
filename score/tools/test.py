@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from amiwrist_sim import CUE_PORT, Wrist  # noqa: E402
+from amiwrist_sim import CUE_PORT, Phone, Wrist  # noqa: E402
 from osc import Sender, decode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -81,7 +81,7 @@ def matches(entry: list, prefix: tuple) -> bool:
 
 
 def start_score() -> subprocess.Popen:
-    env = dict(os.environ, XDG_CONFIG_HOME=str(BUILD / "config"), QT_QPA_PLATFORM="offscreen", SCORE_AUDIO_BACKEND="dummy")
+    env = dict(os.environ, APPIMAGELAUNCHER_DISABLE="1", XDG_CONFIG_HOME=str(BUILD / "config"), QT_QPA_PLATFORM="offscreen", SCORE_AUDIO_BACKEND="dummy")
     out = open(BUILD / "test-score.log", "w")
     return subprocess.Popen(
         [SCORE, "--no-restore", "--no-opengl", "--script", str(ROOT / "tools/play.js"), str(ROOT / "freeze.score")],
@@ -119,11 +119,18 @@ def main() -> int:
             if not log.wait(since, *prefix, timeout=timeout):
                 failures.append(f"{name}: no {list(prefix)}")
 
+    def absent(name, action, prefix, wait=1.5):
+        print(f"- {name}", flush=True)
+        since = log.mark()
+        action()
+        if log.wait(since, *prefix, timeout=wait):
+            failures.append(f"{name}: unexpected {list(prefix)}")
+
     def section(n):
         return lambda: cues.send(CUE_PORT, "/section", n)
 
     try:
-        step("score starts and plays", None, ("conductor", "ready"), ("section", 1), timeout=90)
+        step("score starts and plays", None, ("conductor", "ready"), ("input", "amiwrist"), ("section", 1), timeout=90)
         if failures:
             return report(failures)
         rh.rest(1.0)
@@ -148,6 +155,20 @@ def main() -> int:
         step("S6 coda swells", section(6), ("section", 6), ("coda", "swell"))
         step("panic", lambda: cues.send(CUE_PORT, "/panic"), ("panic",))
         step("cmd stands in for a gesture", lambda: (cues.send(CUE_PORT, "/section", 1), time.sleep(0.3), cues.send(CUE_PORT, "/cmd", "rh", "jabout")), ("cmd", "rh", "jabout"), ("b1", "freeze"))
+        phone = Phone(cues)
+        step("switch to puara-server", lambda: cues.send(CUE_PORT, "/cmd", "input", "puara"), ("input", "puara-server"))
+        phone.rest(0.5)
+        step("left half of the screen picks the left hand", lambda: phone.hand("lh"), ("phone", "lh"))
+        step("S2", section(2), ("section", 2))
+        step("S2 phone jab out as left hand freezes buffer 2", lambda: phone.jab("out"), ("lh", "jab", 1, 1), ("b2", "freeze"))
+        absent("S2 the right wrist is ignored", lambda: rh.jab("out"), ("rh", "jab"))
+        step("right half of the screen picks the right hand", lambda: phone.hand("rh"), ("phone", "rh"))
+        step("S3", section(3), ("section", 3))
+        step("S3 phone jab out as right hand freezes buffer 1", lambda: phone.jab("out"), ("rh", "jab", 1, 1), ("b1", "freeze"))
+        step("S3 phone descent starts the fallaway", phone.descent, ("rh", "descent"), ("b1", "fallaway"))
+        step("switch back to the AMIwrists", lambda: cues.send(CUE_PORT, "/cmd", "input", "amiwrist"), ("input", "amiwrist"))
+        absent("S3 the phone is ignored", lambda: phone.jab("out"), ("rh", "jab"))
+        step("S3 right wrist jab out works again", lambda: rh.jab("out"), ("rh", "jab", 1, 1))
         if score.poll() is not None:
             failures.append(f"score exited with code {score.returncode}")
     finally:

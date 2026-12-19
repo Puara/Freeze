@@ -8,14 +8,22 @@ var HASEGAWA = "B4D2C8F16A3E4B5D9C7F2E8A1D0B3F6C";
 var MONO_MIX = "a3b16235-5855-43a6-8a2f-fc7d6f3a8038";
 var STEREO_MIXER = "93910fcf-e45a-4eac-ad55-a14b221a12aa";
 var GAIN = "6c158669-0f81-41c9-8cc6-45820dcda867";
+var PUARA_JAB_3D = "70cf4250-d66e-4a78-824f-4b51fb3d0075";
+var PUARA_SWEEP = "d9904404-d706-420a-9013-9fa618746922";
+var SPIGOT = "8b75d69b-5ce4-4360-a066-c4a7f37f3353";
+var ARRAYMAP = "1fe9c806-b601-4ee0-9fbb-0ab817c4dd87";
 
-var KIT_LEVELS = [0.3, 1.0, 0.8, 0.8, 0.8, 0.5, 0.5];
+var KIT_LEVELS = [0.5, 0.5, 0.8, 0.8, 0.8, 0.5, 0.5];
 var KIT_BUS = "audio:/kit";
 var JAB = { threshold: 1.9, window: 4, minInterval: 400 };
-var DESCENT = { drop: 54, windowMs: 600, smoothMs: 120, minInterval: 1500 };
+var DESCENT = { threshold: 54, windowMs: 600, smoothMs: 120, minInterval: 1500, direction: "Down" };
 
 var RIGHT_HAND = "AMIWrist_001";
 var LEFT_HAND = "AMIWrist_002";
+// One phone through puara-server stands for both hands (see src/input.qml).
+// puara-server sends m/s² with gravity, the AMIwrists send g.
+var PHONE = "puara:/puara/audience/0";
+var PHONE_TO_G = "x / 9.81";
 
 var SECTIONS = [
   ["S1_Freeze", "90s"],
@@ -75,6 +83,7 @@ function control(conductor, outletName, proc, inlet) {
 
 Score.createOSCDevice("amiwrist", "127.0.0.1", 8000, 8001);
 Score.createOSCDevice("freeze", "127.0.0.1", 9000, 9001);
+Score.createOSCDevice("puara", "127.0.0.1", 9002, 9003);
 
 var root = Score.rootInterval();
 Score.setIntervalMaxInfinite(root, true);
@@ -111,10 +120,20 @@ var f1 = native(engine, GAIN, "fader1");
 var f3 = native(engine, GAIN, "fader3");
 var f4 = native(engine, GAIN, "fader4");
 var master = faust(engine, "master.dsp", "master");
-var jabRh = script(engine, "gestures/jab3d.qml", "jab-rh");
-var jabLh = script(engine, "gestures/jab3d.qml", "jab-lh");
-var descentRh = script(engine, "gestures/drop.qml", "descent-rh");
+var jabRh = native(engine, PUARA_JAB_3D, "jab-rh");
+var jabLh = native(engine, PUARA_JAB_3D, "jab-lh");
+var descentRh = native(engine, PUARA_SWEEP, "descent-rh");
 var conductor = script(engine, "conductor.qml", "conductor");
+var input = script(engine, "input.qml", "input-select");
+var phoneG = native(engine, ARRAYMAP, "phone-g");
+var gates = {
+  "jab-rh-wrist": native(engine, SPIGOT, "jab-rh-wrist"),
+  "jab-rh-phone": native(engine, SPIGOT, "jab-rh-phone"),
+  "jab-lh-wrist": native(engine, SPIGOT, "jab-lh-wrist"),
+  "jab-lh-phone": native(engine, SPIGOT, "jab-lh-phone"),
+  "descent-wrist": native(engine, SPIGOT, "descent-wrist"),
+  "descent-phone": native(engine, SPIGOT, "descent-phone")
+};
 
 if (!failed) {
   for (var m = 0; m < KIT_LEVELS.length; m++) {
@@ -163,13 +182,34 @@ if (!failed) {
   Score.setAddress(Score.inlet(conductor, "section"), "freeze:/section");
   Score.setAddress(Score.inlet(conductor, "panic"), "freeze:/panic");
   Score.setAddress(Score.inlet(conductor, "cmd"), "freeze:/cmd");
-  Score.setAddress(Score.inlet(conductor, "rh ypr"), "amiwrist:/" + RIGHT_HAND + "/ypr");
-  Score.setAddress(Score.inlet(conductor, "lh ypr"), "amiwrist:/" + LEFT_HAND + "/ypr");
+  Score.setAddress(Score.inlet(input, "cmd"), "freeze:/cmd");
+  Score.setAddress(Score.inlet(input, "wrist rh ypr"), "amiwrist:/" + RIGHT_HAND + "/ypr");
+  Score.setAddress(Score.inlet(input, "wrist lh ypr"), "amiwrist:/" + LEFT_HAND + "/ypr");
+  Score.setAddress(Score.inlet(input, "phone orientation"), PHONE + "/orientation");
+  Score.setAddress(Score.inlet(input, "phone region"), PHONE + "/region");
+  cable(input, "rh ypr", conductor, "rh ypr", "input > conductor rh ypr");
+  cable(input, "lh ypr", conductor, "lh ypr", "input > conductor lh ypr");
+  cable(input, "info", conductor, "input", "input > conductor log");
+
+  Score.setAddress(Score.inlet(phoneG, "in"), PHONE + "/accel");
+  set(phoneG, "Expression", PHONE_TO_G, "phone accel to g");
+  Score.setAddress(Score.inlet(gates["jab-rh-wrist"], "Input"), "amiwrist:/" + RIGHT_HAND + "/accl");
+  Score.setAddress(Score.inlet(gates["jab-lh-wrist"], "Input"), "amiwrist:/" + LEFT_HAND + "/accl");
+  cable(phoneG, 0, gates["jab-rh-phone"], "Input", "phone accel > rh gate");
+  cable(phoneG, 0, gates["jab-lh-phone"], "Input", "phone accel > lh gate");
+  Score.setAddress(Score.inlet(gates["descent-wrist"], "Input"), "amiwrist:/" + RIGHT_HAND + "/ypr@[1]");
+  Score.setAddress(Score.inlet(gates["descent-phone"], "Input"), PHONE + "/orientation@[1]");
+  var enable = {
+    "jab-rh-wrist": "wrist on", "jab-lh-wrist": "wrist on", "descent-wrist": "wrist on",
+    "jab-rh-phone": "phone rh on", "descent-phone": "phone rh on", "jab-lh-phone": "phone lh on"
+  };
+  for (var g in enable) cable(input, enable[g], gates[g], "Enabled", g + " enable");
 
   var jabs = [[jabRh, RIGHT_HAND, "rh"], [jabLh, LEFT_HAND, "lh"]];
   for (var j = 0; j < jabs.length; j++) {
     var jp = jabs[j][0], hand = jabs[j][2];
-    Score.setAddress(Score.inlet(jp, "Acceleration 3D"), "amiwrist:/" + jabs[j][1] + "/accl");
+    cable(gates["jab-" + hand + "-wrist"], "Output", jp, "Acceleration 3D", hand + " wrist gate > jab");
+    cable(gates["jab-" + hand + "-phone"], "Output", jp, "Acceleration 3D", hand + " phone gate > jab");
     set(jp, "Threshold", JAB.threshold, hand + " jab threshold");
     set(jp, "Window (samples)", JAB.window, hand + " jab window");
     set(jp, "Min interval (ms)", JAB.minInterval, hand + " jab interval");
@@ -178,12 +218,14 @@ if (!failed) {
     cable(jp, "Jab Z", conductor, hand + " jab z", hand + " jab z");
   }
 
-  Score.setAddress(Score.inlet(descentRh, "Signal"), "amiwrist:/" + RIGHT_HAND + "/ypr@[1]");
-  set(descentRh, "Drop", DESCENT.drop, "descent drop");
+  cable(gates["descent-wrist"], "Output", descentRh, "Input", "wrist gate > descent");
+  cable(gates["descent-phone"], "Output", descentRh, "Input", "phone gate > descent");
+  set(descentRh, "Threshold", DESCENT.threshold, "descent threshold");
   set(descentRh, "Window (ms)", DESCENT.windowMs, "descent window");
   set(descentRh, "Smoothing (ms)", DESCENT.smoothMs, "descent smoothing");
   set(descentRh, "Min interval (ms)", DESCENT.minInterval, "descent interval");
-  cable(descentRh, "Drop", conductor, "rh descent", "rh descent");
+  set(descentRh, "Direction", DESCENT.direction, "descent direction");
+  cable(descentRh, "Sweep", conductor, "rh descent", "rh descent");
   Score.setAddress(Score.outlet(conductor, "log"), "freeze:/log");
 
   control(conductor, "b1 freeze", b1, 1);
